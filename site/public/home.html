@@ -22,18 +22,18 @@
 		<a href="#intro">Home</a>
 		<a href="#about_me">About Me</a>
 		<a href="#skills">Skills</a>
-		<a id="arcade-link" class="arcade-hidden" href="#arcade">Arcade</a>
+		<a id="arcade-link" href="#arcade" hidden>Arcade</a>
 		<a href="#projects">Projects</a>
 	</nav>
 
-	<main id="content">
+	<main id="content" tabindex="-1">
 		<section id="intro" class="section">
 			<img src="assets/headshot.jpg" width="200" height="300" alt="Headshot" fetchpriority="high">
 			<h1>Sawyer Bristol</h1>
 			<p class="tagline">Systems Programmer Specializing in Rust</p>
 
 			<div class="socials">
-				<a href="https://github.com/LegitCamper" target="_blank" rel="noopener noreferrer">
+				<a href="https://github.com/LegitCamper" target="_blank" rel="noopener noreferrer" aria-label="GitHub profile">
 					<img src="https://img.shields.io/github/stars/LegitCamper?style=social" height="20" decoding="async" alt="GitHub stars">
 				</a>
 				<a class="social-icon"
@@ -98,42 +98,42 @@
 			</div>
 		</section>
 
-		<section class="section arcade-hidden" id="arcade" aria-labelledby="arcade-title">
+		<section class="section" id="arcade" aria-labelledby="arcade-title" hidden>
 			<div class="section_box">
 				<h2 id="arcade-title">Arcade</h2>
+				<p class="arcade-status" id="arcade-status" role="status" aria-atomic="true"></p>
 				<div class="arcade-gallery" id="arcade-gallery">
 					<button class="game-card" data-game="snake" type="button">
-						<h3>🐍 Snake</h3>
-						<p>Eat fruit, grow longer, don't bite yourself.</p>
+						<span class="game-title">🐍 Snake</span>
+						<span class="game-description">Eat fruit, grow longer, don't bite yourself.</span>
 						<span class="game-controls">Arrows / WASD</span>
 					</button>
 					<button class="game-card" data-game="pong" type="button">
-						<h3>🏓 Pong</h3>
-						<p>First to 11 against the house paddle.</p>
+						<span class="game-title">🏓 Pong</span>
+						<span class="game-description">First to 11 against the house paddle.</span>
 						<span class="game-controls">W/S or Up/Down</span>
 					</button>
 					<button class="game-card" data-game="breakout" type="button">
-						<h3>🧱 Breakout</h3>
-						<p>Clear every brick with three lives.</p>
+						<span class="game-title">🧱 Breakout</span>
+						<span class="game-description">Clear every brick with three lives.</span>
 						<span class="game-controls">Left/Right or A/D</span>
 					</button>
 					<button class="game-card" data-game="tetris" type="button">
-						<h3>🟦 Tetris</h3>
-						<p>Stack the pieces, clear the lines.</p>
+						<span class="game-title">🟦 Tetris</span>
+						<span class="game-description">Stack the pieces, clear the lines.</span>
 						<span class="game-controls">Arrows</span>
 					</button>
 				</div>
 
-				<div class="arcade-player arcade-hidden" id="arcade-player">
+				<div class="arcade-player" id="arcade-player" hidden>
 					<div class="arcade-player-bar">
 						<button class="btn" id="arcade-back" type="button">← All games</button>
 						<span id="arcade-game-name"></span>
 					</div>
-					<div class="arcade-stage" id="arcade-stage"></div>
+					<div class="arcade-stage" id="arcade-stage" aria-busy="false"></div>
+					<p class="arcade-hint">Focus the board, then press Space to start. Tab moves focus and pauses the game; Escape returns to all games.</p>
 				</div>
-				<p class="arcade-hint">
-					Click the board, then press Space to start. It pauses when it loses focus.
-				</p>
+				<p class="arcade-hint">Keyboard required. Use the controls listed for each game.</p>
 			</div>
 		</section>
 
@@ -202,24 +202,28 @@
 	</footer>
 
 	<script>
+		new ResizeObserver(([entry]) => {
+			document.documentElement.style.setProperty("--nav-h", `${entry.target.getBoundingClientRect().height}px`);
+		}).observe(document.querySelector(".navbar"));
+
 		function hideArcade() {
 			document.getElementById("arcade")?.remove();
 			document.getElementById("arcade-link")?.remove();
 		}
 
 		function showArcade() {
-			document.getElementById("arcade")?.classList.remove("arcade-hidden");
-			document.getElementById("arcade-link")?.classList.remove("arcade-hidden");
+			document.getElementById("arcade").hidden = false;
+			document.getElementById("arcade-link").hidden = false;
 		}
 
 		function hasWebGL() {
 			const canvas = document.createElement("canvas");
 
-			return !!(
-			canvas.getContext("webgl2") ||
-			canvas.getContext("webgl") ||
-			canvas.getContext("experimental-webgl")
-			);
+			try {
+				return !!canvas.getContext("webgl2");
+			} catch {
+				return false;
+			}
 		}
 
 		async function main() {
@@ -234,77 +238,87 @@
 			const player = document.getElementById("arcade-player");
 			const stage = document.getElementById("arcade-stage");
 			const gameName = document.getElementById("arcade-game-name");
+			const back = document.getElementById("arcade-back");
+			const status = document.getElementById("arcade-status");
 			const loaded = new Map();
-
-			const target = location.hash
-				? document.getElementById(location.hash.slice(1))
-				: null;
-			const scrollX = window.scrollX;
-			const scrollY = window.scrollY;
-			const restoreScroll = () => {
-				if (target) {
-					target.scrollIntoView();
-				} else {
-					window.scrollTo(scrollX, scrollY);
-				}
-			};
+			let activeCard = null;
+			let request = 0;
 
 			function showGallery() {
-				player.classList.add("arcade-hidden");
-				gallery.classList.remove("arcade-hidden");
-				// every canvas is now hidden, so each game sees an unfocused window and pauses
-				for (const canvas of loaded.values()) canvas.classList.add("arcade-hidden");
+				request += 1;
+				for (const { canvas } of loaded.values()) {
+					canvas.blur();
+					canvas.hidden = true;
+				}
+				player.hidden = true;
+				gallery.hidden = false;
+				stage.setAttribute("aria-busy", "false");
+				status.textContent = "";
+				activeCard?.focus({ preventScroll: true });
+				activeCard = null;
 			}
 
-			async function play(name, label) {
-				gallery.classList.add("arcade-hidden");
-				player.classList.remove("arcade-hidden");
+			async function play(card) {
+				const currentRequest = ++request;
+				const name = card.dataset.game;
+				const label = card.querySelector(".game-title").textContent.trim();
+				activeCard = card;
+				gallery.hidden = true;
+				player.hidden = false;
 				gameName.textContent = label;
+				status.textContent = `Loading ${label}...`;
+				stage.setAttribute("aria-busy", "true");
+				back.focus({ preventScroll: true });
+				status.scrollIntoView({ block: "start" });
 
-				for (const [other, canvas] of loaded) {
-					canvas.classList.toggle("arcade-hidden", other !== name);
+				for (const { canvas } of loaded.values()) {
+					canvas.blur();
+					canvas.hidden = true;
 				}
 
-				let canvas = loaded.get(name);
-				if (!canvas) {
-					canvas = document.createElement("canvas");
+				let game = loaded.get(name);
+				if (!game) {
+					const canvas = document.createElement("canvas");
 					canvas.id = `${name}-canvas`;
 					canvas.className = "arcade-canvas";
 					canvas.tabIndex = 0;
 					canvas.setAttribute("aria-label", `${label} game board`);
+					canvas.addEventListener("keydown", (event) => {
+						if (event.key === "Tab" || event.key === "Escape") event.stopImmediatePropagation();
+						if (event.key === "Escape") {
+							event.preventDefault();
+							showGallery();
+						}
+					}, { capture: true });
 					canvas.addEventListener("click", () => canvas.focus({ preventScroll: true }));
 					stage.appendChild(canvas);
-					loaded.set(name, canvas);
-
-					// bevy focuses the canvas once its render pipeline is ready, which
-					// can happen well after init() resolves and scrolls it into view —
-					// snap back from that one automatic focus, but don't interfere
-					// with any focus the user causes themselves afterwards
-					document.addEventListener("focusin", restoreScroll, { once: true });
-					const { default: init } = await import(`/arcade/${name}.js`);
-					await init();
+					game = { canvas, ready: import(`/arcade/${name}.js`).then(({ default: init }) => init()) };
+					loaded.set(name, game);
 				}
+				game.canvas.hidden = false;
 
-				player.scrollIntoView({ block: "center" });
-				canvas.focus({ preventScroll: true });
+				try {
+					await game.ready;
+					if (currentRequest !== request) return;
+					status.textContent = "";
+					stage.setAttribute("aria-busy", "false");
+					if (document.activeElement === back) game.canvas.focus({ preventScroll: true });
+				} catch (error) {
+					game.canvas.remove();
+					loaded.delete(name);
+					if (currentRequest !== request) return;
+					console.error(`Failed to load ${name}:`, error);
+					showGallery();
+					status.textContent = `${label} couldn't load. Choose another game or try again.`;
+					status.scrollIntoView({ block: "start" });
+				}
 			}
 
 			for (const card of gallery.querySelectorAll(".game-card")) {
-				card.addEventListener("click", () => {
-					const name = card.dataset.game;
-					const label = card.querySelector("h3").textContent.trim();
-					play(name, label).catch((err) => {
-						// one broken game shouldn't take the whole arcade with it
-						console.error(`Failed to load ${name}:`, err);
-						loaded.get(name)?.remove();
-						loaded.delete(name);
-						card.remove();
-						showGallery();
-					});
-				});
+				card.addEventListener("click", () => play(card));
 			}
 
-			document.getElementById("arcade-back").addEventListener("click", showGallery);
+			back.addEventListener("click", showGallery);
 		}
 
 		main();
